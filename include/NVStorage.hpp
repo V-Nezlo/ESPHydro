@@ -33,18 +33,37 @@ public:
 	static bool readSettings(Settings *aSettings)
 	{
 		size_t size = sizeof(Settings);
-		return readBlob(kSettingsNamespaceName, kSettingsKeyName, aSettings, &size);
+		if (!readBlob(kSettingsNamespaceName, kSettingsKeyName, aSettings, &size) || size != sizeof(Settings))
+			return false;
+
+		return validSettings(*aSettings);
 	}
 
 private:
+	static bool validSettings(const Settings &s)
+	{
+		// Проверяем представление bool до чтения самих значений из NVS.
+		const auto validFlag = [](const bool *flag) {
+			return *reinterpret_cast<const unsigned char *>(flag) <= 1;
+		};
+		const auto validTime = [](uint8_t hour, uint8_t min) {
+			return hour < 24 && min < 60;
+		};
+
+		return validFlag(&s.pump.enabled) && validFlag(&s.lamp.enabled) &&
+			validFlag(&s.common.tapSoundEnabled) && validFlag(&s.common.alarmSoundEnabled) &&
+			validFlag(&s.common.loggingEnabled) && validFlag(&s.modules.phSensor) &&
+			validFlag(&s.modules.ppmSensor) && validFlag(&s.modules.busRecovery) &&
+			validFlag(&s.silentMode.enabled) &&
+			s.pump.mode <= PumpModes::EBBDam && s.pump.onTime && s.pump.offTime &&
+			s.pump.swingTime <= 10 && s.common.displayBrightness >= 30 && s.common.buzzerVolume <= 100 &&
+			validTime(s.lamp.lampOnHour, s.lamp.lampOnMin) && validTime(s.lamp.lampOffHour, s.lamp.lampOffMin) &&
+			validTime(s.silentMode.startHour, s.silentMode.startMin) && validTime(s.silentMode.endHour, s.silentMode.endMin);
+	}
+
 	static bool init_impl() 
 	{
 		esp_err_t err = nvs_flash_init();
-		if ((err == ESP_ERR_NVS_NO_FREE_PAGES) || (err == ESP_ERR_NVS_NEW_VERSION_FOUND)) {
-			ESP_LOGW("NVS", "Erasing NVS partition...");
-			nvs_flash_erase();
-			err = nvs_flash_init();
-		};
 		if (err == ESP_OK) {
 			ESP_LOGI("NVS", "NVS partition initilized");
 			return true;
@@ -74,6 +93,7 @@ private:
 		esp_err_t err;
 		if (openNamespace(name_group, NVS_READONLY, &handle)) {
 			err = nvs_get_blob(handle, key, aData, aDataSize);
+			nvs_close(handle);
 
 			if (err == ESP_OK) {
 				ESP_LOGI("NVS", "NVS read successful");
@@ -94,6 +114,9 @@ private:
 		esp_err_t err;
 		if (openNamespace(name_group, NVS_READWRITE, &handle)) {
 			err = nvs_set_blob(handle, key, aData, aDataSize);
+			if (err == ESP_OK)
+				err = nvs_commit(handle);
+			nvs_close(handle);
 			
 			if (err == ESP_OK) {
 				ESP_LOGI("NVS", "NVS write successful");

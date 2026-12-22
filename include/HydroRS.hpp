@@ -47,7 +47,7 @@ class HydroRS : public RS::RsHandler<Interface, Crc, ParserSize>, public Abstrac
 	};
 
 	std::array<TelemetryUnit, 2> devices;
-	ModulesConfiguration modules;
+	ModulesConfiguration modules{};
 	SemaphoreHandle_t mutex;
 public:
 	HydroRS(Interface &aInterface, uint8_t aNodeUID):
@@ -135,6 +135,13 @@ public:
 	}
 
 	// UtilitaryRS interface
+	void update(uint8_t *aData, size_t aLength)
+	{
+		// Парсер также отправляет ACK через общий буфер передачи.
+		MutexLock lock(mutex);
+		BaseType::update(aData, aLength);
+	}
+
 	uint8_t handleCommand(uint8_t aCommand, uint8_t aArgument) override
 	{
 		return 0; // Мастер не принимает команд, вернется Ack с кодом 0
@@ -343,8 +350,9 @@ public:
 		}
 	}
 
-	bool isRecoveryEnabled() const
+	bool isRecoveryEnabled()
 	{
+		MutexLock lock(mutex);
 		return modules.busRecovery;
 	}
 };

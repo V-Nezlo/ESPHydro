@@ -66,7 +66,7 @@ public:
 							printf("\b \b");
 							fflush(stdout);
 						}
-					} else if (c >= 32 && c <= 126) {
+					} else if (c >= 32 && c <= 126 && inBuffer->size() < 127) {
 						*inBuffer += c;
 						printf("%c", c);
 						fflush(stdout);
@@ -107,7 +107,8 @@ public:
 
 	void start()
 	{
-		xTaskCreatePinnedToCore(task, "CommandLine", 12 * 1024, &inputBuffer, 5, &taskHandle, 0);
+		ESP_ERROR_CHECK(xTaskCreatePinnedToCore(task, "CommandLine", 12 * 1024, &inputBuffer, 5, &taskHandle, 0) == pdPASS
+			? ESP_OK : ESP_ERR_NO_MEM);
 
 		printf("CLI ready!\r\n");
 		printf(">> ");
@@ -158,7 +159,7 @@ private:
 			return ESP_ERR_INVALID_ARG;
 		}
 		int secs = atoi(argv[1]);
-		if (secs < 0) {
+		if (secs < 0 || secs > UINT16_MAX) {
 			return ESP_ERR_INVALID_ARG;
 		}
 
@@ -273,6 +274,10 @@ private:
 		int minS  = atoi(argv[3]);
 		int hourE = atoi(argv[4]);
 		int minE  = atoi(argv[5]);
+		if (hourS < 0 || hourS >= 24 || hourE < 0 || hourE >= 24 ||
+			minS < 0 || minS >= 60 || minE < 0 || minE >= 60) {
+			return ESP_ERR_INVALID_ARG;
+		}
 
 		Event ev;
 		ev.type = EventType::SettingsUpdated;

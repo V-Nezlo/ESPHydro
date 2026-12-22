@@ -71,8 +71,8 @@ private:
 	i2c_dev_t dev;
 	bool present;
 
-	uint8_t mask;
-	bool updated;
+	uint8_t mask{0};
+	bool updated{false};
 };
 
 #endif // INCLUDE_PCF8574_HPP_

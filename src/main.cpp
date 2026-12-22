@@ -29,17 +29,19 @@
 
 void displayTaskFunc(void *pvParameters)
 {
-	SemaphoreHandle_t *mutex = reinterpret_cast<SemaphoreHandle_t *>(pvParameters);
+	auto &mutex = *static_cast<SemaphoreHandle_t *>(pvParameters);
+	const TickType_t delay = std::max<TickType_t>(1, pdMS_TO_TICKS(5));
+	ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
 
 	while(true) {
 		{
-			MutexLock lock(*mutex);
+			MutexLock lock(mutex);
 			lv_timer_handler();
-			lv_tick_inc(5);
+			lv_tick_inc(delay * portTICK_PERIOD_MS);
 		}
 
 		esp_task_wdt_reset();
-		vTaskDelay(5 / portTICK_PERIOD_MS);
+		vTaskDelay(delay);
 	}
 }
 
@@ -52,7 +54,10 @@ void initTaskFunc(void *pvParameters)
 	ev.data.buzToneSignal = ToneBuzzerSignal::Enabling;
 	EventBus::throwEvent(&ev, nullptr);
 
-	displayMainPage();
+	{
+		MutexLock lock(*static_cast<SemaphoreHandle_t *>(pvParameters));
+		displayMainPage();
+	}
 
 	vTaskDelay(pdMS_TO_TICKS(10000));
 	MasterMonitor::instance().setFlag(MasterFlags::SystemInitialized);
@@ -61,11 +66,7 @@ void initTaskFunc(void *pvParameters)
 
 void recoveryTaskFunc(void *pvParameters)
 {
-	std::pair<Gpio &, TaskHandle_t &> parameters = *reinterpret_cast<std::pair<Gpio &, TaskHandle_t &> *>(pvParameters);
-
-	auto &recovery = parameters.first;
-	auto &initTask = parameters.second;
-	(void)initTask;
+	auto &recovery = *static_cast<Gpio *>(pvParameters);
 
 	while(true) {
 		if (MasterMonitor::instance().hasFlag(MasterFlags::BusNeedRecovery)) {
@@ -90,15 +91,16 @@ void app_main()
 {
 	esp_task_wdt_config_t tWdtConfig {3000, 0, true};
 	ESP_ERROR_CHECK(esp_task_wdt_reconfigure(&tWdtConfig));
-	esp_task_wdt_add(NULL);
+	ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
 
-	EventBus::init();
+	ESP_ERROR_CHECK(EventBus::init() ? ESP_OK : ESP_ERR_NO_MEM);
 
 	ConfigStorage paramStorage;
 	DisplayDriver displayDriver;
 
 	UiEventObserver uiObserver;
 	SemaphoreHandle_t lvglMutex = xSemaphoreCreateMutex();
+	ESP_ERROR_CHECK(lvglMutex ? ESP_OK : ESP_ERR_NO_MEM);
 	uiObserver.registerLVGLMutex(&lvglMutex);
 
 	Gpio rsLatch(Hardware::SerialRS::kLatchPin, GPIO_MODE_OUTPUT);
@@ -157,23 +159,22 @@ void app_main()
 	Cli::init();
 
 	// Загружаем параметры во все модули
-	paramStorage.firstLoad();
+	ESP_ERROR_CHECK(paramStorage.firstLoad() ? ESP_OK : ESP_FAIL);
 
 	// Поток для работы с дисплеем, увеличенный стек, припиненно к ядру
-	TaskHandle_t displayTask;
-	xTaskCreatePinnedToCore(displayTaskFunc, "Display", 8 * 1024, &lvglMutex, 5, &displayTask, 1);
-	esp_task_wdt_add(displayTask);
+	ESP_ERROR_CHECK(xTaskCreatePinnedToCore(displayTaskFunc, "Display", 8 * 1024, &lvglMutex, 5, nullptr, 1) == pdPASS
+		? ESP_OK : ESP_ERR_NO_MEM);
 
 	// Таска чтобы делать какие либо init штуки
-	TaskHandle_t initTask;
-	xTaskCreatePinnedToCore(initTaskFunc, "Init", 1 * 1024, nullptr, 5, &initTask, 0);
+	ESP_ERROR_CHECK(xTaskCreatePinnedToCore(initTaskFunc, "Init", 4 * 1024, &lvglMutex, 5, nullptr, 0) == pdPASS
+		? ESP_OK : ESP_ERR_NO_MEM);
 
 	// Таска которая перезагрузит шину если одно из устройств ушло в загрузчик
 	// Проявляется крайне редко, но может сломать работу системы
-	TaskHandle_t recoveryTask;
+	// Перезагружать БУ нет смысла
 	if (smartBus.isRecoveryEnabled()) {
-		std::pair<Gpio &, TaskHandle_t &> taskParameters = {busRecoveryPin, recoveryTask};
-		xTaskCreatePinnedToCore(recoveryTaskFunc, "Recovery", 1 * 1024, &taskParameters, 5, &recoveryTask, 0);
+		ESP_ERROR_CHECK(xTaskCreatePinnedToCore(recoveryTaskFunc, "Recovery", 2 * 1024, &busRecoveryPin, 5, nullptr, 0) == pdPASS
+			? ESP_OK : ESP_ERR_NO_MEM);
 	}
 
 	MasterMonitor::instance().invoke();
@@ -182,12 +183,10 @@ void app_main()
 
 	while(true) {
 		// Обработка SmartBus
-		const size_t len = serial.bytesAvaillable();
+		uint8_t buffer[64];
+		const size_t len = serial.read(buffer, sizeof(buffer));
 		if (len) {
-			uint8_t buffer[64];
-			const size_t finLen = std::min(len, sizeof(buffer));
-			serial.read(buffer, finLen);
-			smartBus.update(buffer, finLen);
+			smartBus.update(buffer, len);
 		}
 
 		esp_task_wdt_reset();

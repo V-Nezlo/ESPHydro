@@ -38,9 +38,10 @@ EventResult LightController::handleEvent(Event *e)
 			lampOffTime.hour = e->data.settings.lamp.lampOffHour;
 			lampOffTime.minutes = e->data.settings.lamp.lampOffMin;
 		} return EventResult::PASS_ON;
-		case EventType::UpdateUpperData:
+		case EventType::UpdateUpperData: {
+			MutexLock lock(mutex);
 			lampState = e->data.upperData.lampState;
-			return EventResult::PASS_ON;
+			} return EventResult::PASS_ON;
 		default:
 			return EventResult::IGNORED;
 	}
@@ -53,9 +54,9 @@ void LightController::process(std::chrono::milliseconds aCurrentTime)
 	if (aCurrentTime > lastCheckTime + kCheckInterval) {
 		lastCheckTime = aCurrentTime;
 
+		MutexLock lock(mutex);
 		if (pumpMode != PumpModes::Maintance) {
 			if (enabled) {
-				MutexLock lock(mutex);
 				const bool isNowIsActiveTime = Helpers::isTimeForOn(currentTime, lampOnTime, lampOffTime);
 
 				if (!lampState && isNowIsActiveTime) {

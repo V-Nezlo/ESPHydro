@@ -112,7 +112,11 @@ public:
 		if (!queue)
 			return false;
 
-		xTaskCreatePinnedToCore(eventTask, "EventBusTask", 4 * 1024, nullptr, 5, nullptr, 0);
+		if (xTaskCreatePinnedToCore(eventTask, "EventBusTask", 4 * 1024, nullptr, 5, nullptr, 0) != pdPASS) {
+			vQueueDelete(queue);
+			queue = nullptr;
+			return false;
+		}
 		return true;
 	}
 

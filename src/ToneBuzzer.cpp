@@ -7,6 +7,7 @@
 */
 
 #include "Helpers.hpp"
+#include "MutexLock.hpp"
 #include "Options.hpp"
 #include "ToneBuzzer.hpp"
 #include "driver/gpio.h"
@@ -50,6 +51,7 @@ ToneBuzzer::ToneBuzzer(uint8_t aPin, uint8_t aPwmChannel):
 
 EventResult ToneBuzzer::handleEvent(Event *e)
 {
+	MutexLock lock(mutex);
 	if (e->type == EventType::ToneBuzzerSignal) {
 		if (silentModeActive) {
 			return EventResult::IGNORED;
@@ -60,7 +62,8 @@ EventResult ToneBuzzer::handleEvent(Event *e)
 			noteCounter = 0;
 		} else {
 			// Если в очереди уже есть тап - не добавляем новый
-			if (e->data.buzToneSignal == ToneBuzzerSignal::Touch && signalQueue.front() == ToneBuzzerSignal::Touch) {
+			if (e->data.buzToneSignal == ToneBuzzerSignal::Touch &&
+				!signalQueue.isEmpty() && signalQueue.front() == ToneBuzzerSignal::Touch) {
 				return EventResult::HANDLED;
 			}
 			// Остальные добавляем без проверок
@@ -91,6 +94,7 @@ EventResult ToneBuzzer::handleEvent(Event *e)
 
 void ToneBuzzer::process(std::chrono::milliseconds aCurrentTime)
 {
+	MutexLock lock(mutex);
 	if (aCurrentTime > silentModeNextCheck) {
 		silentModeNextCheck = aCurrentTime + std::chrono::milliseconds{10'000};
 

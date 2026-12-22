@@ -215,7 +215,7 @@ lv_obj_t *aboutMqttPresentFiller;
 // Статические буфферы для текста
 char phLabelText[5] = "NA ";
 char ppmLabelText[6] = " NA ";
-char tempLabelText[5] = " NA ";
+char tempLabelText[8] = " NA ";
 char waterLevelLabelText[6] = "NA";
 char currentTimeLabelText[19] = "?? : ?? : ??";
 
@@ -699,13 +699,12 @@ bool textAreasApply(lv_obj_t *aScreen)
 		const char *taTextOn = lv_textarea_get_text(pumpOnTa);
 		const char *taTextOff = lv_textarea_get_text(pumpOffTa);
 
-		sprintf(settingsPumpOnTimeText, "%s", taTextOn);
-		sprintf(settingsPumpOffTimeText, "%s", taTextOff);
-
 		const uint32_t onTime = atoi(taTextOn);
 		const uint32_t offTime = atoi(taTextOff);
 
-		if (onTime != 0 && offTime != 0) {
+		if (onTime && onTime <= UINT16_MAX && offTime && offTime <= UINT16_MAX) {
+			snprintf(settingsPumpOnTimeText, sizeof(settingsPumpOnTimeText), "%s", taTextOn);
+			snprintf(settingsPumpOffTimeText, sizeof(settingsPumpOffTimeText), "%s", taTextOff);
 			lv_label_set_text_static(pumpOnCornerText, NULL);
 			lv_label_set_text_static(pumpOffCornerText, NULL);
 			return true;
@@ -772,7 +771,8 @@ void updateLowerData(const struct LowerInternalData *aData)
 	if (LowerMonitor::instance().hasFlag(LowerFlags::TempSensorError)) {
 		sprintf(tempLabelText, "%s", kTempSensorPlaceholderText);
 	} else {
-		sprintf(tempLabelText, "%02u.%01u", aData->waterTemp10 / 10, aData->waterTemp10 % 10);
+		const int temp = abs(aData->waterTemp10);
+		snprintf(tempLabelText, sizeof(tempLabelText), "%s%02d.%d", aData->waterTemp10 < 0 ? "-" : "", temp / 10, temp % 10);
 	}
 
 	if (LowerMonitor::instance().hasFlag(LowerFlags::PHSensorError)) {
@@ -908,21 +908,12 @@ struct Settings *saveParameters()
 	const char *lampOnText = lv_label_get_text(lampOnCornerText);
 	const char *lampOffText = lv_label_get_text(lampOffCornerText);
 
-	char lampOnHourText[2];
-	char lampOnMinText[2];
-	char lampOffHourText[2];
-	char lampOffMinText[2];
-
-	memcpy(lampOnHourText, lampOnText, 2);
-	memcpy(lampOnMinText, &lampOnText[2], 2);
-	memcpy(lampOffHourText, lampOffText, 2);
-	memcpy(lampOffMinText, &lampOffText[2], 2);
-
+	// Формат меток HH:MM:SS
 	currentSettings.lamp.enabled = lv_obj_has_state(lampEnableButton, LV_STATE_CHECKED);
-	currentSettings.lamp.lampOnHour = atoi(lampOnHourText);
-	currentSettings.lamp.lampOnMin = atoi(lampOnMinText);
-	currentSettings.lamp.lampOffHour = atoi(lampOffHourText);
-	currentSettings.lamp.lampOffMin = atoi(lampOffMinText);
+	currentSettings.lamp.lampOnHour = atoi(lampOnText);
+	currentSettings.lamp.lampOnMin = atoi(lampOnText + 3);
+	currentSettings.lamp.lampOffHour = atoi(lampOffText);
+	currentSettings.lamp.lampOffMin = atoi(lampOffText + 3);
 
 	currentSettings.common.alarmSoundEnabled = lv_obj_has_state(alarmSoundEnableButton, LV_STATE_CHECKED);
 	currentSettings.common.tapSoundEnabled = lv_obj_has_state(tapSountEnableButton, LV_STATE_CHECKED);

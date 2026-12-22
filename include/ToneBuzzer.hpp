@@ -70,6 +70,7 @@ private:
 	std::chrono::milliseconds silentModeNextCheck;
 
 	StaticQueue<ToneBuzzerSignal, 8> signalQueue;
+	SemaphoreHandle_t mutex{xSemaphoreCreateMutex()};
 
 	void setTone(Tones aTone, std::chrono::milliseconds aCurrentTime, std::chrono::milliseconds aPeriod);
 	void mute(std::chrono::milliseconds aCurrentTime);

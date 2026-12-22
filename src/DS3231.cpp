@@ -74,8 +74,9 @@ void DS3231::process(std::chrono::milliseconds aCurrentTime)
 
 bool DS3231::setCurrentTime(Time aTime)
 {
-	tm time;
-	ds3231_get_time(&dev, &time);
+	tm time{};
+	if (ds3231_get_time(&dev, &time) != ESP_OK)
+		return false;
 
 	// Забираем все данные, обновляем только часы минуты секунды
 	time.tm_hour = aTime.hour;
@@ -127,8 +128,11 @@ EventResult DS3231::handleEvent(Event *e)
 /// @brief Проверим настройку времени по установленному году
 bool DS3231::isConfigured()
 {
-	tm time;
-	ds3231_get_time(&dev, &time);
+	tm time{};
+	if (ds3231_get_time(&dev, &time) != ESP_OK) {
+		MasterMonitor::instance().setFlag(MasterFlags::RTCError);
+		return true; // При ошибке чтения не перезаписываем часы.
+	}
 
 	if (time.tm_year + 1900 >= atoi(AUTO_YEAR)) {
 		return true;

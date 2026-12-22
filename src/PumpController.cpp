@@ -51,14 +51,16 @@ EventResult PumpController::handleEvent(Event *e)
 			maxFloodingTime = std::chrono::seconds{e->data.settings.pump.maxFloodingTime};
 			updateMode(e->data.settings.pump.mode);
 			} return EventResult::PASS_ON;
-		case EventType::UpdateLowerData:
+		case EventType::UpdateLowerData: {
+			MutexLock lock(mutex);
 			currentWaterLevel = e->data.lowerData.waterLevel;
 			actualPumpState = e->data.lowerData.pumpState ? PumpState::PumpOn : PumpState::PumpOff;
-			return EventResult::PASS_ON;
-		case EventType::UpdateUpperData:
+			} return EventResult::PASS_ON;
+		case EventType::UpdateUpperData: {
+			MutexLock lock(mutex);
 			upperState = e->data.upperData.swingLevelState;
 			damTankState = e->data.upperData.damState ? DamTankState::DamLocked : DamTankState::DamUnlocked;
-			return EventResult::PASS_ON;
+			} return EventResult::PASS_ON;
 		default:
 			return EventResult::IGNORED;
 	}

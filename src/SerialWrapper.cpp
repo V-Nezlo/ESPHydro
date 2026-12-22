@@ -40,16 +40,13 @@ size_t SerialWrapper::bytesAvaillable()
 
 size_t SerialWrapper::read(uint8_t *aBuffer, size_t aLength)
 {
-	size_t available{0};
-	ESP_ERROR_CHECK(uart_get_buffered_data_len(port, &available));
-	const ssize_t readed = uart_read_bytes(port, aBuffer, available, 100);
-
-	if (available != readed) {
-		ESP_LOGE("Serial", "Serial read op not completely ");
+	const int received = uart_read_bytes(port, aBuffer, aLength, 0);
+	if (received < 0) {
+		ESP_LOGE("Serial", "UART read failed");
+		return 0;
 	}
 
-	ESP_LOGV("SW", "%.*s", readed, aBuffer);
-	return readed;
+	return received;
 }
 
 ssize_t SerialWrapper::write(const uint8_t *aData, size_t aLength)
@@ -59,8 +56,12 @@ ssize_t SerialWrapper::write(const uint8_t *aData, size_t aLength)
 	ESP_LOGV("SW", "%.*s", aLength, aData);
 	latch.set();
 	const auto result = uart_write_bytes(port, aData, aLength);
-	ESP_ERROR_CHECK(uart_wait_tx_done(port, 1000'000));
+	const auto status = uart_wait_tx_done(port, pdMS_TO_TICKS(1000));
 	latch.reset();
+	if (status != ESP_OK) {
+		ESP_LOGE("Serial", "UART TX failed: %s", esp_err_to_name(status));
+		return -1;
+	}
 
 	return result;
 }
